@@ -48,8 +48,8 @@ try {
     $account = Invoke-RestMethod -Uri 'https://api.github.com/user' -Headers $headers
     if ($account.login -ne $owner) { throw "The active GitHub login is not $owner. Switch accounts before publishing." }
 
-    $remote = & git -C $projectRoot remote get-url origin 2>$null
-    $hasRemote = $LASTEXITCODE -eq 0
+    $hasRemote = @(& git -C $projectRoot remote) -contains 'origin'
+    $remote = if ($hasRemote) { & git -C $projectRoot remote get-url origin } else { $null }
     if ($hasRemote -and $remote -ne $expectedRemote) { throw 'This project has a different remote. Publishing stopped.' }
     $repo = $null
     try {
