@@ -5,19 +5,15 @@ const {once}=require('node:events');
 const assert=require('node:assert/strict');
 let playwright;
 try{playwright=require(process.env.PLAYWRIGHT_MODULE||'playwright');}
-catch{playwright=require('C:/Users/equin/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');}
+catch{console.error('Playwright not found. Run: npm i playwright (or set PLAYWRIGHT_MODULE).');process.exit(1);}
 const args=process.argv.slice(2),value=(key,fallback)=>args.includes(key)?args[args.indexOf(key)+1]:fallback;
 (async()=>{
   const options={headless:true};
   if(process.env.CHROMIUM_PATH)options.executablePath=process.env.CHROMIUM_PATH;
-  else {
-    const bundled='C:/Users/equin/AppData/Local/ms-playwright/chromium_headless_shell-1208/chrome-headless-shell-win64/chrome-headless-shell.exe';
-    try{await fs.access(bundled);options.executablePath=bundled;}catch{}
-  }
   const browser=await playwright.chromium.launch(options);let ffmpeg;
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1240}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.setContent(await fs.readFile(path.join(__dirname,'index.html'),'utf8'),{waitUntil:'load'});
+    await page.setContent(await fs.readFile(path.join(__dirname,'film.html'),'utf8'),{waitUntil:'load'});
     await page.waitForFunction(()=>!!window.MathFilm);await page.evaluate(()=>document.fonts.ready);
     const result=await page.evaluate(()=>{
       const f=MathFilm,{M,dmin}=f.constants,problems=[];

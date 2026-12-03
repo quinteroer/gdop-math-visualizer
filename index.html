@@ -1,214 +1,217 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Six GCP algorithms — mathematical walkthrough</title>
+<title>GCP placement explorer · GDOP math visualizer</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#080f1b;color:#e4ecf5;font:16px system-ui}header{padding:18px 24px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}h1{font-size:20px;margin:0 auto 0 0}button,select{font:inherit;background:#183044;color:#eef8ff;border:1px solid #39596f;border-radius:7px;padding:9px 14px}button:disabled{opacity:.45}label{display:flex;align-items:center;gap:8px}canvas{display:block;width:100%;height:auto;max-height:calc(100vh - 150px);object-fit:contain}footer{padding:12px 24px;display:flex;gap:20px;align-items:center}input[type=range]{flex:1}#status{min-width:250px;font-size:14px}a{color:#7cdddc}
+:root{--bg:#080f1b;--card:#101f32;--line:#243b52;--txt:#e4ecf5;--dim:#92a8bb;--acc:#68d9cd;--gold:#ffd166}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line)}h1{font-size:19px;margin:0}h1 span{color:var(--dim);font-weight:400}
+header p{margin:3px 0 0;color:var(--dim);font-size:13px}a{color:var(--acc)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:16px;padding:16px 20px;max-width:1640px;margin:auto}
+@media(max-width:980px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);margin:0 0 8px}
+canvas{width:100%;aspect-ratio:300/240;display:block;border-radius:10px;background:#0b1626;cursor:crosshair}
+button{font:inherit;color:var(--txt);background:#183044;border:1px solid #39596f;border-radius:7px;padding:6px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);color:#04161a;border-color:var(--acc);font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}.legend{font-size:12.5px;color:var(--dim);margin:8px 2px 0}
+.step{display:flex;gap:12px;align-items:center;margin-top:10px}.step input{flex:1}#steplab{min-width:230px;font-size:13px;color:var(--gold)}
+code,#formula{font:13.5px ui-monospace,Consolas,monospace;color:var(--gold)}#blurb{margin:6px 0 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stats div{background:#0b1626;border-radius:7px;padding:6px 8px}
+.stats small{display:block;color:var(--dim);font-size:11.5px}.stats b{font-size:16px}
+label{display:grid;grid-template-columns:120px 1fr 48px;gap:8px;align-items:center;font-size:13.5px;margin:4px 0}label output{text-align:right;color:var(--gold)}
+.row{display:grid;grid-template-columns:130px 1fr 150px;gap:8px;align-items:center;width:100%;margin:3px 0;padding:4px 8px;text-align:left;font-size:13px}
+.row i{display:block;height:8px;background:var(--acc);border-radius:4px;opacity:.7}.row[aria-pressed=true] i{background:#04161a}.row em{font-style:normal;font-size:12px}
+#inspect{font-size:13.5px;min-height:3.2em}#note{color:#ff9b83;font-size:13px}footer{color:var(--dim);font-size:12.5px;margin:0}
 </style>
-<header><h1>GCP placement · The math in motion</h1><button id="play">Play</button><button id="pause">Pause</button><label>Shot length <select id="pace"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3" selected>3 seconds</option></select></label><label>Chapter <select id="chapter"></select></label><a href="six-gcp-algorithms-1080p.mp4" download>Download finished MP4</a><button id="export">Export 1080p video</button><button id="cancel" hidden>Cancel export</button></header>
-<canvas id="film" width="1920" height="1080" aria-label="Animated math and terrain diagram"></canvas>
-<footer><input id="timeline" type="range" min="0" max="1000" value="0" aria-label="Video timeline"><span id="status">Ready · 1920 × 1080</span></footer>
+<body>
+<header><h1>GCP placement explorer <span>· GDOP math visualizer</span></h1>
+<p>Six placement algorithms on one synthetic terrain. Change the parameters, step through each optimizer, and hover or click a site to see which cameras shape its GDOP. <a href="film.html">Original video walkthrough</a> · <a href="six-gcp-algorithms-1080p.mp4" download>MP4</a></p></header>
+<main>
+<div>
+ <canvas id="map" aria-label="Top-down terrain map showing candidate sites, selected ground control points and cameras"></canvas>
+ <div class="legend">Coloured numbered dots: selected GCPs · small dots: feasible candidates · squares: fixed boundary anchors · grey squares: cameras 80 m above terrain · red circle: exclusion patch. Keys: ←/→ step, 1–6 algorithm.</div>
+ <div class="step"><div class="tabs" id="layers" role="group" aria-label="Map layer"></div><input id="step" type="range" min="0" max="0" value="0" aria-label="Optimizer step"><span id="steplab"></span></div>
+</div>
+<aside>
+ <div class="card"><h2>Algorithm</h2><div class="tabs" id="algos"></div><p id="blurb"></p><p><code id="formula"></code></p><p id="note"></p></div>
+ <div class="card"><h2>Scores at this step</h2><div class="stats" id="stats"></div></div>
+ <div class="card"><h2>Parameters (recomputes live)</h2>
+  <label>Sites M<input id="M" type="range" min="5" max="10" step="1"><output></output></label>
+  <label>Elevation λ<input id="lambda" type="range" min="0" max="4" step=".1"><output></output></label>
+  <label>Site cost β<input id="beta" type="range" min="0" max="1" step=".05"><output></output></label>
+  <label>Min spacing ×L₀<input id="spacing" type="range" min=".2" max=".9" step=".05"><output></output></label>
+  <button id="reset">Reset defaults</button></div>
+ <div class="card"><h2>All six, final layouts · bar = J (shorter is better)</h2><div id="compare"></div></div>
+ <div class="card"><h2>Site inspector</h2><div id="inspect"></div></div>
+ <footer>Teaching example, not a survey simulation: 103-ish feasible sites on synthetic terrain, one deterministic start, weights sum to one, camera footprint and incidence filtered, no DSM ray tracing. GDOPw measures geometry, not RMSE.</footer>
+</aside>
+</main>
 <script>
 'use strict';
-// Small deterministic teaching example, using the six formulations in dem_gcp_opt.py.
-// One initialization is shown; this is not the full multi-start research experiment.
-const W=240,H=180,M=6,beta=.3,lambda=2,L0=Math.sqrt(W*H/M),dmin=.5*L0;
-const colors=['#ffd166','#62d4d3','#b89aff','#ff9b83','#9edc78','#79baff'];
-const sum=a=>a.reduce((x,y)=>x+y,0),distXY=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const W=240,H=180,PAD=30,EX=[80,120,18],DEF={M:6,lambda:2,beta:.3,spacing:.5};
+const state={...DEF,algo:2,layer:'gdop',step:Infinity,pick:null};
+const $=id=>document.getElementById(id),sum=a=>a.reduce((x,y)=>x+y,0),hxy=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const COLS=['#ffd166','#62d4d3','#b89aff','#ff9b83','#9edc78','#79baff','#f28cb1','#d9c27a','#8fd0a0','#c7a0e0'],RGB=COLS.map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)));
+const ALG=[
+ {n:'Greedy GDOP',f:'S = the M smallest GDOPw(s)',t:'Rank every feasible site by its own weighted GDOP and take the best M. There is no spacing rule, so picks can cluster where camera geometry is best.'},
+ {n:'Regular grid',f:'s* = argmin ‖s_xy − target_xy‖',t:'Lay out a rectangular grid of targets and snap each to the nearest unused feasible site. It ignores GDOP and spacing: the baseline.'},
+ {n:'K-medoids',f:'J = Σ w_q·min d_λ(q,s)/L₀ + β·mean g(s)',t:'Start from a separated seed and accept the best improving swap each pass. Trades terrain coverage against site cost g = GDOPw / median.'},
+ {n:'Constrained CVT',f:'μ_k = Σ_cell w_q·q / Σ_cell w_q',t:'Assign demand to the nearest generator, move to the weighted centroid, then project onto a feasible site (distance² + β·g, with spacing). Repeat.'},
+ {n:'Edge + K-medoids',f:'J_b = Σ_boundary w_q·min d_λ/L_b + β·mean g',t:'Place four anchors in the boundary band with a p-median objective, lock them, then run K-medoids for the interior sites.'},
+ {n:'Edge + CVT',f:'anchors locked; μ_k projected as in CVT',t:'Same four boundary anchors, then constrained CVT for the interior sites.'}];
+
+// ---- terrain, cameras, weighted GDOP (independent of the parameters, computed once) ----
 const height=(x,y)=>12+22*Math.exp(-((x-168)**2/4200+(y-110)**2/2600))-7*Math.exp(-((x-55)**2/2200+(y-65)**2/3000))+.025*x;
-const point=(x,y)=>[x,y,height(x,y)],distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],lambda*(a[2]-b[2]));
-function normal(p){const dx=(height(p[0]+.1,p[1])-height(p[0]-.1,p[1]))/.2,dy=(height(p[0],p[1]+.1)-height(p[0],p[1]-.1))/.2,n=Math.hypot(dx,dy,1);return [-dx/n,-dy/n,1/n];}
-const cameras=[];for(let y=-25;y<=205;y+=38)for(let x=-25;x<=265;x+=32)cameras.push([x,y,height(x,y)+80]);
+const pt=(x,y)=>[x,y,height(x,y)];
+function normal(p){const dx=(height(p[0]+.1,p[1])-height(p[0]-.1,p[1]))/.2,dy=(height(p[0],p[1]+.1)-height(p[0],p[1]-.1))/.2,n=Math.hypot(dx,dy,1);return[-dx/n,-dy/n,1/n];}
+const cams=[];for(let y=-25;y<=205;y+=38)for(let x=-25;x<=265;x+=32)cams.push([x,y,height(x,y)+80]);
 function geometry(p){
-  const N=Array.from({length:3},()=>[0,0,0]),n=normal(p),rays=[];
-  for(const c of cameras){const delta=c.map((v,i)=>v-p[i]),r=Math.hypot(...delta),u=delta.map(v=>v/r),h=c[2]-p[2],cos=sum(n.map((v,i)=>v*u[i]));
-    if(h<=0||Math.abs(delta[0])>h*.5*.95||Math.abs(delta[1])>h*.75*.95||cos<.5)continue;
-    const weight=(80/r)**2*cos**2;rays.push({c,r,weight,cos,u});
-    for(let i=0;i<3;i++)for(let j=0;j<3;j++)N[i][j]+=weight*u[i]*u[j];
-  }
-  const [a,b,c]=N[0],[,e,f]=N[1],[,,i]=N[2],det=a*(e*i-f*f)-b*(b*i-f*c)+c*(b*f-e*c);
-  const value=det>1e-12?Math.sqrt(((e*i-f*f)+(a*i-c*c)+(a*e-b*b))/det):Infinity;
-  return {N,rays,value};
+  const N=[[0,0,0],[0,0,0],[0,0,0]],n=normal(p),rays=[];
+  for(const c of cams){const d=c.map((v,i)=>v-p[i]),r=Math.hypot(...d),u=d.map(v=>v/r),h=c[2]-p[2],cos=sum(n.map((v,i)=>v*u[i]));
+    if(h<=0||Math.abs(d[0])>h*.475||Math.abs(d[1])>h*.7125||cos<.5)continue;
+    const w=(80/r)**2*cos**2;rays.push({c,r,w,cos});for(let i=0;i<3;i++)for(let j=0;j<3;j++)N[i][j]+=w*u[i]*u[j];}
+  const[a,b,c]=N[0],[,e,f]=N[1],i=N[2][2],det=a*(e*i-f*f)-b*(b*i-f*c)+c*(b*f-e*c);
+  return{N,rays,value:det>1e-12?Math.sqrt(((e*i-f*f)+(a*i-c*c)+(a*e-b*b))/det):Infinity};
 }
-const cand=[];for(let y=0;y<=H;y+=20)for(let x=0;x<=W;x+=20){const p=point(x,y),n=normal(p),g=geometry(p);
-  if(n[2]>=Math.cos(15*Math.PI/180)&&g.rays.length>=6&&Number.isFinite(g.value)&&Math.hypot(x-80,y-120)>18)cand.push({p,g});}
-const median=cand.map(c=>c.g.value).sort((a,b)=>a-b)[Math.floor(cand.length/2)];cand.forEach(c=>c.cost=c.g.value/median);
-const demand=[];for(let y=5;y<H;y+=10)for(let x=5;x<W;x+=10){const p=point(x,y);demand.push({p,w:(1/normal(p)[2])*(1+Math.exp(-Math.min(x,y,W-x,H-y)/(.25*L0)))});}
-const weightSum=sum(demand.map(q=>q.w));demand.forEach(q=>q.w/=weightSum);
-const D=demand.map(q=>cand.map(c=>distance(q.p,c.p)));
-function metrics(sel,queries=demand,dm=D,scale=L0){
-  if(!sel.length)return {cover:0,mean:0,g:0,J:0,E:0};
-  const ds=queries.map((q,i)=>Math.min(...sel.map(s=>dm[i][s]))),mean=sum(ds.map((d,i)=>d*queries[i].w)),g=sum(sel.map(s=>cand[s].cost))/sel.length;
-  return {mean,g,cover:mean/scale,J:mean/scale+beta*g,E:sum(ds.map((d,i)=>queries[i].w*(d/scale)**2))+beta*g};
+const cand=[];for(let y=0;y<=H;y+=20)for(let x=0;x<=W;x+=20){const p=pt(x,y),n=normal(p),g=geometry(p);
+  if(n[2]>=Math.cos(15*Math.PI/180)&&g.rays.length>=6&&isFinite(g.value)&&Math.hypot(x-EX[0],y-EX[1])>EX[2])cand.push({p,g,slope:Math.acos(n[2])*180/Math.PI});}
+const med=cand.map(c=>c.g.value).sort((a,b)=>a-b)[cand.length>>1];cand.forEach(c=>c.cost=c.g.value/med);
+const L00=Math.sqrt(W*H/6),demand=[];
+for(let y=5;y<H;y+=10)for(let x=5;x<W;x+=10){const p=pt(x,y);demand.push({p,w:(1/normal(p)[2])*(1+Math.exp(-Math.min(x,y,W-x,H-y)/(.25*L00)))});}
+{const s=sum(demand.map(q=>q.w));demand.forEach(q=>q.w/=s);}
+
+// ---- raster for the map layers (2 m cells) ----
+const GX=121,GY=91,px=[],L=[-.4,-.5,.77];
+for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){const p=pt(i*2,j*2),n=normal(p);px.push({p,s:Math.min(1,Math.max(0,.5+5*(sum(n.map((v,k)=>v*L[k]))-.77))),gd:geometry(p).value});}
+const fin=px.map(q=>q.gd).filter(isFinite).sort((a,b)=>a-b),lo=fin[0],hi=fin[Math.floor(fin.length*.92)];
+const STOPS=[[68,1,84],[49,104,142],[53,183,121],[253,231,37]];
+function ramp(t){t=Math.min(.999,Math.max(0,t))*3;const k=Math.floor(t),f=t-k;return STOPS[k].map((v,i)=>v+(STOPS[k+1][i]-v)*f);}
+
+// ---- the six algorithms; rebuilt whenever a parameter changes ----
+function build(){
+  const{M,lambda,beta,spacing}=state,L0=Math.sqrt(W*H/M),dmin=spacing*L0,all=cand.map((_,i)=>i);
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],lambda*(a[2]-b[2]));
+  const D=demand.map(q=>cand.map(c=>dist(q.p,c.p)));
+  const sep=(i,sel,s=dmin)=>sel.every(j=>i!==j&&hxy(cand[i].p,cand[j].p)>=s-1e-9);
+  function metrics(sel,Q=demand,DM=D,sc=L0){
+    if(!sel.length)return{mean:0,g:0,cover:0,J:0,E:0};
+    let mean=0,e2=0;for(let i=0;i<Q.length;i++){let d=1e9;for(const s of sel)if(DM[i][s]<d)d=DM[i][s];mean+=d*Q[i].w;e2+=Q[i].w*(d/sc)**2;}
+    const g=sum(sel.map(s=>cand[s].cost))/sel.length;return{mean,g,cover:mean/sc,J:mean/sc+beta*g,E:e2+beta*g};}
+  function seed(n,fixed=[],pool=all,Q=demand,DM=D,sp=dmin){
+    const sel=fixed.slice();if(!sel.length)sel.push(pool.reduce((a,b)=>cand[a].cost<cand[b].cost?a:b));
+    while(sel.length<n){let best=-1,gain=-Infinity;
+      for(const c of pool){if(!sep(c,sel,sp))continue;let s=0;for(let i=0;i<Q.length;i++){let d=1e9;for(const j of sel)if(DM[i][j]<d)d=DM[i][j];s+=Q[i].w*Math.max(0,d-DM[i][c]);}
+        s*=Math.exp(-beta*cand[c].cost);if(s>gain){gain=s;best=c;}}
+      if(best<0)throw Error('Spacing is too large to place every site.');sel.push(best);}
+    return sel;}
+  function kmed(init,nfix=0,Q=demand,DM=D,sc=L0,sp=dmin,pool=all){
+    let sel=init.slice();const h=[{sel:sel.slice()}];
+    for(let pass=0;pass<12;pass++){let best=null,cur=metrics(sel,Q,DM,sc).J;const old=cur;
+      for(let k=nfix;k<sel.length;k++)for(const c of pool){if(sel.includes(c)||!sep(c,sel.filter((_,j)=>j!==k),sp))continue;
+        const nx=sel.slice();nx[k]=c;const J=metrics(nx,Q,DM,sc).J;if(J<cur-1e-9){best={sel:nx,from:sel[k],to:c,oldJ:old,newJ:J};cur=J;}}
+      if(!best)break;sel=best.sel;h.push(best);}
+    return h;}
+  function cvt(init,nfix=0){
+    let sel=init.slice();const h=[{sel:sel.slice()}];
+    for(let pass=0;pass<12;pass++){
+      const lab=demand.map((_,i)=>sel.reduce((a,b)=>D[i][a]<D[i][b]?a:b)),owner=cand.map(c=>sel.reduce((a,b)=>dist(c.p,cand[a].p)<dist(c.p,cand[b].p)?a:b));
+      const next=sel.slice(0,nfix),cents=[];
+      for(let k=nfix;k<M;k++){const cell=demand.filter((_,i)=>lab[i]===sel[k]),mass=sum(cell.map(q=>q.w));
+        if(!mass){next.push(sel[k]);continue;}
+        const ctr=[0,1,2].map(j=>sum(cell.map(q=>q.p[j]*q.w))/mass);cents.push(ctr);
+        let best=-1,score=Infinity;cand.forEach((c,i)=>{if(owner[i]!==sel[k]||!sep(i,next))return;const v=(dist(ctr,c.p)/L0)**2+beta*c.cost;if(v<score){score=v;best=i;}});
+        if(best<0){best=sel[k];if(!sep(best,next))best=all.find(i=>sep(i,next));}
+        if(best===undefined)throw Error('No feasible centroid projection.');next.push(best);}
+      if(next.every((s,i)=>s===sel[i]))break;h.push({sel:next,previous:sel,cents});sel=next;}
+    return h;}
+  const ranked=all.slice().sort((a,b)=>cand[a].g.value-cand[b].g.value||a-b).slice(0,M);
+  let gt=[],ba=1e9;for(let nx=1;nx<=M;nx++){const ny=Math.ceil(M/nx),a=Math.abs(W/nx-H/ny);if(a<ba){ba=a;gt=[];for(let y=1;y<=ny;y++)for(let x=1;x<=nx;x++)if(gt.length<M)gt.push(pt(x*W/(nx+1),y*H/(ny+1)));}}
+  const grid=[];for(const t of gt){let b=-1,v=1e9;all.forEach(i=>{const d=hxy(cand[i].p,t);if(!grid.includes(i)&&d<v){v=d;b=i;}});grid.push(b);}
+  const bd=[];for(let x=0;x<W;x+=10)bd.push({p:pt(x,0)},{p:pt(W-x,H)});for(let y=0;y<H;y+=10)bd.push({p:pt(W,y)},{p:pt(0,H-y)});bd.forEach(q=>q.w=1/bd.length);
+  const BD=bd.map(q=>cand.map(c=>dist(q.p,c.p))),eScale=(W+H)/2,eSp=.5*eScale,band=.2*L0,pool=all.filter(i=>{const c=cand[i].p;return Math.min(c[0],c[1],W-c[0],H-c[1])<=band;});
+  let anchors=[];try{anchors=kmed(seed(4,[],pool,bd,BD,eSp),0,bd,BD,eScale,eSp,pool).at(-1).sel;}catch{}
+  const prog=sel=>sel.map((_,i)=>({sel:sel.slice(0,i+1)})),run=fn=>{try{return{hist:fn()};}catch(e){return{err:e.message,hist:[{sel:[]}]};}};
+  const edge=fn=>run(()=>{if(anchors.length<4)throw Error('The boundary band cannot hold four anchors with these settings.');return fn();});
+  const R=[run(()=>prog(ranked)),run(()=>prog(grid)),run(()=>kmed(seed(M))),run(()=>cvt(seed(M))),edge(()=>kmed(seed(M,anchors),4)),edge(()=>cvt(seed(M,anchors),4))];
+  return{R,metrics,anchors,gt,dist,L0,dmin,band};
 }
-const separated=(i,sel,spacing=dmin)=>sel.every(j=>i!==j&&distXY(cand[i].p,cand[j].p)>=spacing-1e-9);
-function seed(count,fixed=[],pool=cand.map((_,i)=>i),queries=demand,dm=D,spacing=dmin){
-  const sel=fixed.slice();
-  if(!sel.length)sel.push(pool.reduce((a,b)=>cand[a].cost<cand[b].cost?a:b));
-  while(sel.length<count){let best=-1,gain=-Infinity;for(const c of pool){if(!separated(c,sel,spacing))continue;
-    const score=sum(queries.map((q,i)=>q.w*Math.max(0,Math.min(...sel.map(s=>dm[i][s]))-dm[i][c])))*Math.exp(-beta*cand[c].cost);
-    if(score>gain){gain=score;best=c;}}
-    if(best<0)throw Error('Example cannot satisfy spacing');sel.push(best);
-  }return sel;
+let m=build(),hover=-1,u=1;
+const stepText=(a,k,h)=>a<2?(a?'Snap ':'Pick ')+(k+1)+' of '+h.length:k===0?'Seed: separated, feasible sites':a%2?`Iteration ${k}: centroids → projection`:`Swap ${k}: J ${h[k].oldJ.toFixed(4)} → ${h[k].newJ.toFixed(4)}`;
+
+// ---- drawing ----
+const cv=$('map'),g=cv.getContext('2d'),off=document.createElement('canvas');off.width=GX;off.height=GY;
+const octx=off.getContext('2d'),img=octx.createImageData(GX,GY);let sc=1;
+const X=x=>(x+PAD)*sc,Y=y=>(y+PAD)*sc;
+const dot=(p,r,f,st,lw=2)=>{g.beginPath();g.arc(X(p[0]),Y(p[1]),r*u,0,7);if(f){g.fillStyle=f;g.fill();}if(st){g.strokeStyle=st;g.lineWidth=lw*u;g.stroke();}};
+const seg=(a,b,c,w=1.5)=>{g.beginPath();g.moveTo(X(a[0]),Y(a[1]));g.lineTo(X(b[0]),Y(b[1]));g.strokeStyle=c;g.lineWidth=w*u;g.stroke();};
+const cross=(p,c)=>{seg([p[0]-3,p[1]-3],[p[0]+3,p[1]+3],c,2.5);seg([p[0]-3,p[1]+3],[p[0]+3,p[1]-3],c,2.5);};
+function fit(){const r=cv.getBoundingClientRect();u=devicePixelRatio||1;cv.width=Math.round(r.width*u);cv.height=Math.round(r.height*u);sc=cv.width/(W+2*PAD);draw();}
+function cur(){const R=m.R[state.algo],h=R.hist,k=Math.min(state.step,h.length-1);return{R,h,k,s:h[k],sel:h[k].sel};}
+function draw(){
+  const{s,sel}=cur(),A=state.algo,d=img.data;
+  px.forEach((q,k)=>{let c;
+    if(state.layer==='gdop')c=isFinite(q.gd)?ramp((q.gd-lo)/(hi-lo)):[22,28,40];
+    else if(state.layer==='cells'&&sel.length){let b=0,bd=1e9;sel.forEach((j,i)=>{const v=m.dist(q.p,cand[j].p);if(v<bd){bd=v;b=i;}});c=RGB[b].map(v=>v*.5*(.6+.8*q.s));}
+    else{const t=Math.min(1,Math.max(0,(q.p[2]-5)/40));c=[30+50*t,70+90*t,80+50*t].map(v=>v*(.6+.8*q.s));}
+    d[k*4]=c[0];d[k*4+1]=c[1];d[k*4+2]=c[2];d[k*4+3]=255;});
+  octx.putImageData(img,0,0);g.fillStyle='#0b1626';g.fillRect(0,0,cv.width,cv.height);
+  g.imageSmoothingEnabled=true;g.drawImage(off,X(0),Y(0),W*sc,H*sc);
+  g.strokeStyle='#71c8be';g.lineWidth=2*u;g.strokeRect(X(0),Y(0),W*sc,H*sc);
+  g.fillStyle='#5d7a92';for(const c of cams)g.fillRect(X(c[0])-2*u,Y(c[1])-2*u,4*u,4*u);
+  g.setLineDash([6*u,5*u]);dot(EX,EX[2]*sc/u,null,'#ff7b72',1.5);
+  if(A>=4){g.strokeStyle='#ef9f74';g.lineWidth=1.5*u;g.strokeRect(X(m.band),Y(m.band),(W-2*m.band)*sc,(H-2*m.band)*sc);}
+  g.setLineDash([]);
+  for(const c of cand)dot(c.p,2,'#c0e1e3aa');
+  if(A===1)m.gt.forEach((t,i)=>{cross(t,'#fffc');if(i<sel.length)seg(t,cand[sel[i]].p,'#ffffffaa');});
+  if(s.previous)s.previous.forEach((j,i)=>{dot(cand[j].p,9,null,'#fffc');seg(cand[j].p,cand[sel[i]].p,COLS[i]+'cc',3);});
+  if(s.from!=null){dot(cand[s.from].p,9,null,'#fff');seg(cand[s.from].p,cand[s.to].p,'#fff',3);}
+  (s.cents||[]).forEach(c=>cross(c,'#fff'));
+  const sp=state.pick!=null?state.pick:hover;
+  if(sp>=0){const mw=Math.max(...cand[sp].g.rays.map(r=>r.w));for(const r of cand[sp].g.rays)seg(cand[sp].p,r.c,`rgba(115,220,242,${.15+.6*r.w/mw})`,1.5);dot(cand[sp].p,9,null,'#73dcf2');}
+  sel.forEach((j,i)=>{const p=cand[j].p;dot(p,9,'#07111d');dot(p,6.5,COLS[i]);
+    if(A>=4&&m.anchors.includes(j)){g.strokeStyle='#fff';g.lineWidth=2*u;g.strokeRect(X(p[0])-10*u,Y(p[1])-10*u,20*u,20*u);}
+    g.font=`600 ${13*u}px system-ui`;g.fillStyle='#fff';g.fillText(i+1,X(p[0])+10*u,Y(p[1])-8*u);});
 }
-function kmedoids(initial,fixed=[],queries=demand,dm=D,scale=L0,spacing=dmin,pool=cand.map((_,i)=>i)){
-  let sel=initial.slice();const history=[{sel:sel.slice(),label:'Start with separated feasible sites.'}];
-  for(let pass=0;pass<8;pass++){let best=null,current=metrics(sel,queries,dm,scale).J;
-    for(let k=fixed.length;k<sel.length;k++)for(const c of pool){if(sel.includes(c)||!separated(c,sel.filter((_,j)=>j!==k),spacing))continue;
-      const next=sel.slice();next[k]=c;const score=metrics(next,queries,dm,scale).J;
-      if(score<current-1e-9){best={sel:next,from:sel[k],to:c,oldJ:metrics(sel,queries,dm,scale).J,newJ:score};current=score;}}
-    if(!best)break;sel=best.sel;history.push({...best,label:'Accept a swap only when J decreases.'});
-  }return history;
+
+// ---- panels ----
+function ui(){
+  const{R,h,k,sel}=cur(),A=state.algo,t=m.metrics(sel);
+  document.querySelectorAll('#algos button').forEach((b,i)=>b.setAttribute('aria-pressed',i===A));
+  document.querySelectorAll('#layers button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===state.layer));
+  $('blurb').textContent=ALG[A].t;$('formula').textContent=ALG[A].f;$('note').textContent=R.err||'';
+  $('step').max=h.length-1;$('step').value=k;$('step').disabled=h.length<2;$('steplab').textContent=R.err?'No layout for these settings':stepText(A,k,h);
+  const gd=sel.length?sum(sel.map(j=>cand[j].g.value))/sel.length:0;let minS=1e9;
+  for(let i=0;i<sel.length;i++)for(let j=0;j<i;j++)minS=Math.min(minS,hxy(cand[sel[i]].p,cand[sel[j]].p));
+  const box=(a,b)=>`<div><small>${a}</small><b>${b}</b></div>`;
+  $('stats').innerHTML=box('Coverage mean d_λ/L₀',t.cover.toFixed(3))+box('β · mean g',(state.beta*t.g).toFixed(3))+box('J',t.J.toFixed(3))+box('CVT energy E',t.E.toFixed(3))+box('Mean GDOPw',gd.toFixed(3))+box('Min spacing',sel.length>1?minS.toFixed(0)+' / '+m.dmin.toFixed(0)+' m':'—');
+  const fins=m.R.map(r=>m.metrics(r.hist.at(-1).sel)),mx=Math.max(...fins.map((f,i)=>m.R[i].err?0:f.J),1e-9);
+  $('compare').innerHTML=m.R.map((r,i)=>{const f=fins[i],s=r.hist.at(-1).sel;
+    return`<button class="row" data-i="${i}" aria-pressed="${i===A}"><span>${ALG[i].n}</span><i style="width:${r.err?0:100*f.J/mx}%"></i><em>${r.err?'infeasible':`J ${f.J.toFixed(3)} · GDOPw ${(sum(s.map(j=>cand[j].g.value))/s.length).toFixed(2)}`}</em></button>`;}).join('');
+  inspect();
 }
-function cvt(initial,fixed=[]){
-  let sel=initial.slice();const history=[{sel:sel.slice(),label:'Assign terrain demands to their nearest generator.'}];
-  for(let pass=0;pass<8;pass++){
-    const lab=demand.map((q,i)=>sel.reduce((a,b)=>D[i][a]<D[i][b]?a:b));
-    const owner=cand.map(c=>sel.reduce((a,b)=>distance(c.p,cand[a].p)<distance(c.p,cand[b].p)?a:b));
-    const next=fixed.slice(),centroids=[];
-    for(let k=fixed.length;k<M;k++){
-      const cell=demand.filter((q,i)=>lab[i]===sel[k]),mass=sum(cell.map(q=>q.w));
-      if(!mass){next.push(sel[k]);continue;}
-      const center=[0,1,2].map(j=>sum(cell.map(q=>q.p[j]*q.w))/mass);centroids.push(center);
-      let best=-1,score=Infinity;
-      for(let c=0;c<cand.length;c++){if(owner[c]!==sel[k]||!separated(c,next))continue;const v=(distance(center,cand[c].p)/L0)**2+beta*cand[c].cost;
-        if(v<score){score=v;best=c;}}
-      if(best<0){best=sel[k];if(!separated(best,next))best=cand.findIndex((c,i)=>separated(i,next));}
-      if(best<0)throw Error('No feasible centroid projection');next.push(best);
-    }
-    const old=sel;sel=next;history.push({sel:sel.slice(),previous:old,centroids,label:'Move toward weighted centroids; snap to feasible sites.'});
-    if(sel.every((s,i)=>s===old[i]))break;
-  }return history;
+function inspect(){
+  const i=state.pick!=null?state.pick:hover,{sel}=cur();
+  if(i<0){$('inspect').textContent='Hover a candidate site, or click one to pin it. Lines go to every camera that sees it; brighter means a larger weight w.';return;}
+  const c=cand[i],n=sel.indexOf(i);
+  $('inspect').innerHTML=`Site (${c.p[0]}, ${c.p[1]}) · height ${c.p[2].toFixed(1)} m · slope ${c.slope.toFixed(1)}°${n>=0?` · <b>GCP ${n+1}</b>`:''}<br>${c.g.rays.length} cameras · GDOPw <b>${c.g.value.toFixed(3)}</b> · site cost g = ${c.cost.toFixed(2)}${state.pick!=null?' (pinned)':''}`;
 }
-const boundary=[];for(let x=0;x<W;x+=10){boundary.push({p:point(x,0),w:1},{p:point(W-x,H),w:1});}for(let y=0;y<H;y+=10){boundary.push({p:point(W,y),w:1},{p:point(0,H-y),w:1});}boundary.forEach(q=>q.w=1/boundary.length);
-const edgePool=cand.map((c,i)=>i).filter(i=>Math.min(cand[i].p[0],cand[i].p[1],W-cand[i].p[0],H-cand[i].p[1])<=.2*L0);
-const BD=boundary.map(q=>cand.map(c=>distance(q.p,c.p))),edgeScale=2*(W+H)/4,edgeSpacing=.5*edgeScale;
-const anchorHistory=kmedoids(seed(4,[],edgePool,boundary,BD,edgeSpacing),[],boundary,BD,edgeScale,edgeSpacing,edgePool),anchors=anchorHistory.at(-1).sel;
-const greedy=cand.map((_,i)=>i).sort((a,b)=>cand[a].g.value-cand[b].g.value||a-b).slice(0,M);
-let gridTargets,bestAspect=Infinity;
-for(let nx=1;nx<=M;nx++){const ny=Math.ceil(M/nx),aspect=Math.abs(W/nx-H/ny);if(aspect<bestAspect){bestAspect=aspect;gridTargets=[];for(let y=1;y<=ny;y++)for(let x=1;x<=nx;x++)if(gridTargets.length<M)gridTargets.push(point(x*W/(nx+1),y*H/(ny+1)));}}
-const grid=[];for(const target of gridTargets){let best=-1,v=Infinity;cand.forEach((c,i)=>{const d=distXY(c.p,target);if(!grid.includes(i)&&d<v){v=d;best=i;}});grid.push(best);}
-const km=kmedoids(seed(M)),cv=cvt(seed(M)),ekm=kmedoids(seed(M,anchors),anchors),ecv=cvt(seed(M,anchors),anchors);
-const finals=[greedy,grid,km.at(-1).sel,cv.at(-1).sel,ekm.at(-1).sel,ecv.at(-1).sel];
-const names=['Greedy GDOP','Regular grid','K-medoids','Constrained CVT','Edge + K-medoids','Edge + CVT'];
-const steps=[];
-function add(chapter,title,sel,formula,lines,extra={}){steps.push({chapter,title,sel:sel.slice(),formula,lines,...extra});}
-const targetIndex=greedy[0],target=cand[targetIndex];
-add('Shared math','Camera geometry becomes a site score',[],'GDOPw = √trace[(Σ wᵢ uᵢ uᵢᵀ)⁻¹]',[
-  'uᵢ = (cameraᵢ − target) / rangeᵢ','wᵢ = (80 / rangeᵢ)² cos²(incidenceᵢ)',`${target.g.rays.length} visible camera observations contribute.`,
-  `First ray: r = ${target.g.rays[0].r.toFixed(1)} m; w = ${target.g.rays[0].weight.toFixed(3)}`,
-  'Σ wᵢ uᵢ uᵢᵀ = '+target.g.N.map(row=>'['+row.map(v=>v.toFixed(2)).join(', ')+']').join(' '),`This target: GDOPw = ${target.g.value.toFixed(3)}`],{rays:true,focus:targetIndex});
-add('Shared math','Distance includes terrain elevation',[],'dλ(q,s) = √(Δx² + Δy² + λ²Δz²)',[
-  'λ = 2 stretches elevation differences.',`Example: Δx = 140 m, Δy = 80 m, Δz = ${(height(180,120)-height(40,40)).toFixed(2)} m`,
-  `dλ = ${distance(point(40,40),point(180,120)).toFixed(2)} m`, `L₀ = √(area / M) = ${L0.toFixed(2)} m`,`Minimum horizontal spacing = ${dmin.toFixed(2)} m`,'Teaching terrain; not a measured survey.'],{distanceExample:true});
-for(const n of [0,2,4,6])add(names[0],n?'Take the next lowest GDOP scores':'Rank feasible candidates by GDOP',greedy.slice(0,n),'S = the M smallest GDOPw scores',[
-  `M = ${M}; selected ${n} of ${M}.`,'Independent site scores; no spacing constraint.',...greedy.slice(0,3).map((i,k)=>`Rank ${k+1}: GDOPw = ${cand[i].g.value.toFixed(3)}`),'Good point scores can still cluster.'],{ranking:greedy});
-for(const n of [0,2,4,6])add(names[1],n?'Snap grid targets onto feasible terrain':'Create evenly spaced grid targets',grid.slice(0,n),'s* = argmin ‖candidateXY − targetXY‖',[
-  `Grid target spacing sets the pattern.`,`${n} of ${M} targets snapped to unique sites.`,'Nearest feasible candidate in horizontal distance.',
-  `Target 1: (${gridTargets[0][0].toFixed(0)}, ${gridTargets[0][1].toFixed(0)}) → (${cand[grid[0]].p[0]}, ${cand[grid[0]].p[1]})`,
-  `Snap distance = ${distXY(gridTargets[0],cand[grid[0]].p).toFixed(2)} m`,'No GDOP objective is minimized here.'],{gridTargets});
-function sampleHistory(h){return [h[0],h[Math.min(1,h.length-1)],h[Math.min(2,h.length-1)],h.at(-1)];}
-function kmShots(name,h,fixed=[]){sampleHistory(h).forEach((s,i)=>{const m=metrics(s.sel);add(name,i===0?'Initialize a feasible GCP network':i===3?'Keep the accepted network':'Test replacing one selected GCP',s.sel,
-  'J = Σ wq min dλ(q,s)/L₀ + β mean g(s)',[
-    'g(s) = GDOPw(s) / median candidate GDOPw',`Coverage term = ${m.cover.toFixed(4)}`,`β × mean g = ${(beta*m.g).toFixed(4)}`,`J = ${m.J.toFixed(4)}`,
-    s.oldJ!=null?`Swap: ${s.oldJ.toFixed(4)} → ${s.newJ.toFixed(4)}`:'Try swaps; enforce horizontal spacing.',
-    fixed.length?'Four boundary anchors stay fixed.':'This example shows one deterministic start.'
-  ],{...s,fixed,assign:true});});}
-function cvtShots(name,h,fixed=[]){sampleHistory(h).forEach((s,i)=>{const m=metrics(s.sel);add(name,i===0?'Partition the terrain into Voronoi cells':i===3?'Keep the feasible generator layout':'Compute centroids, then project to terrain',s.sel,
-  'μk = Σcell wq q / Σcell wq',[
-    'Assign each demand to its nearest generator.','Projection score = dλ(c,μk)²/L₀² + β g(c)',`CVT energy E = ${m.E.toFixed(4)}`,
-    s.centroids?.length?'Example μ = ('+s.centroids[0].map(v=>v.toFixed(1)).join(', ')+')':'Each cell uses normalized terrain demand weights.',
-    s.centroids?.length?`Selected projection score = ${((distance(s.centroids[0],cand[s.sel[fixed.length]].p)/L0)**2+beta*cand[s.sel[fixed.length]].cost).toFixed(4)}`:'Assign → average → project → repeat.',
-    'Crosses: centroids; white rings: previous sites.',fixed.length?'Four boundary anchors stay fixed.':'Spacing and feasibility constrain each move.'],{...s,fixed,assign:true});});}
-kmShots(names[2],km);cvtShots(names[3],cv);
-for(const [name,h,type] of [[names[4],ekm,'km'],[names[5],ecv,'cvt']]){
-  const start=steps.length;
-  if(type==='km')kmShots(name,h,anchors);else cvtShots(name,h,anchors);
-  steps[start]={...steps[start],title:'Optimize the boundary first; lock four anchors',sel:anchors.slice(),fixed:anchors,edge:true,assign:false,
-    formula:'Jboundary = Σboundary wq min dλ(q,s)/Lb + β mean g',
-    lines:[`Boundary scale Lb = perimeter / 4 = ${edgeScale.toFixed(1)} m`,'Restrict candidates to the boundary band.','Solve a boundary p-median placement problem.','Freeze four anchors; optimize two interior sites.','Anchors are selected by cost, not just corners.']};
-}
-add('Comparison','Six strategies, six different layouts',[],'Geometry + coverage + terrain + constraints',[
-  'All results below use the same teaching dataset.','Greedy optimizes individual geometry scores.','Grid follows a regular spatial template.','K-medoids trades coverage against site cost.','CVT uses weighted centroids and projection.','Edge variants preserve boundary anchors.'],{compare:true});
-const canvas=document.getElementById('film'),ctx=canvas.getContext('2d',{alpha:false});
-function text(str,x,y,size=27,color='#e8eff8',weight=400){ctx.font=`${weight} ${size}px "Segoe UI",Arial,sans-serif`;ctx.fillStyle=color;ctx.fillText(str,x,y);}
-function wrap(str,x,y,width,size=27,color='#d4e2ef',lineHeight=38){const words=str.split(' ');let line='';for(const word of words){ctx.font=`${size}px "Segoe UI",Arial,sans-serif`;if(ctx.measureText(line+word).width>width&&line){text(line,x,y,size,color);y+=lineHeight;line='';}line+=word+' ';}text(line,x,y,size,color);return y+lineHeight;}
-function panel(x,y,w,h,color='#101f32'){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
-function projector(box){return p=>[box.x+box.w*.5+(p[0]-W/2)*box.w/(W*1.5)-(p[1]-H/2)*box.w/(W*2.8),box.y+box.h*.53+(p[1]-H/2)*box.h/(H*1.5)+(p[0]-W/2)*box.h/(W*4)-p[2]*box.h/170];}
-function line(a,b,color,width=2){ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
-function dot(p,color,r=5){ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();}
-function terrain(box,step,progress){
-  const project=projector(box);
-  ctx.save();ctx.beginPath();ctx.rect(box.x,box.y,box.w,box.h);ctx.clip();
-  for(let y=0;y<H;y+=10)for(let x=0;x<W;x+=10){const v=[[x,y],[x+10,y],[x+10,y+10],[x,y+10]].map(p=>point(...p));ctx.beginPath();v.forEach((p,i)=>{const xy=project(p);i?ctx.lineTo(...xy):ctx.moveTo(...xy);});ctx.closePath();ctx.fillStyle=`hsl(${176-height(x,y)*1.1},29%,${19+height(x,y)*.55}%)`;ctx.fill();ctx.strokeStyle='#7da8b522';ctx.lineWidth=.6;ctx.stroke();}
-  const border=[[0,0],[W,0],[W,H],[0,H],[0,0]].map(p=>project(point(...p)));for(let i=1;i<border.length;i++)line(border[i-1],border[i],'#71c8be',2);
-  const generators=step.previous||step.sel;
-  if(step.assign&&generators.length)for(let i=0;i<demand.length;i++){
-    const k=generators.reduce((a,b)=>D[i][a]<D[i][b]?a:b),idx=generators.indexOf(k);dot(project(demand[i].p),colors[idx]+'aa',3.3);
-    if(i%12===0)line(project(demand[i].p),project(cand[k].p),colors[idx]+'44',1);
-  }
-  for(const c of cand)dot(project(c.p),'#c0e1e34d',2.4);
-  if(step.edge){for(const q of boundary)dot(project(q.p),'#ef9f74',4);}
-  if(step.gridTargets)for(let i=0;i<step.gridTargets.length;i++){
-    const p=project(step.gridTargets[i]);line([p[0]-7,p[1]],[p[0]+7,p[1]],'#ffffffaa',2);line([p[0],p[1]-7],[p[0],p[1]+7],'#ffffffaa',2);
-    if(i<step.sel.length)line(p,project(cand[step.sel[i]].p),'#ffffffaa',2);
-  }
-  if(step.rays){for(const r of target.g.rays){const a=project(target.p),b=project(r.c),tip=[a[0]+(b[0]-a[0])*Math.min(1,progress*2),a[1]+(b[1]-a[1])*Math.min(1,progress*2)];line(a,tip,'#73dcf29a',2);dot(b,'#b6e9ff',4);}dot(project(target.p),'#ffd166',10);}
-  if(step.distanceExample){const a=point(40,40),b=point(180,120);line(project(a),project(b),'#ffd166',4);dot(project(a),'#fff',8);dot(project(b),'#ffd166',8);const xy=project(b);text(`dλ = ${distance(a,b).toFixed(1)} m`,xy[0]-80,xy[1]-25,26,'#ffd166');}
-  if(step.previous)step.previous.forEach((j,i)=>{const a=project(cand[j].p),b=project(cand[step.sel[i]].p);ctx.beginPath();ctx.arc(...a,13,0,Math.PI*2);ctx.strokeStyle='#ffffffaa';ctx.lineWidth=2;ctx.stroke();line(a,b,colors[i]+'aa',3);});
-  for(const c of step.centroids||[]){const p=project(c);line([p[0]-9,p[1]-9],[p[0]+9,p[1]+9],'#fff',3);line([p[0]-9,p[1]+9],[p[0]+9,p[1]-9],'#fff',3);}
-  if(step.from!=null){line(project(cand[step.from].p),project(cand[step.to].p),'#fff',4);const p=project(cand[step.from].p);text('old',p[0]+12,p[1]-12,24,'#fff');}
-  step.sel.forEach((j,i)=>{const previous=step.previous?.[i]??(step.to===j?step.from:j),a=cand[previous].p,b=cand[j].p,t=Math.min(1,progress*3),smooth=t*t*(3-2*t),position=b.map((v,k)=>a[k]+(v-a[k])*smooth),p=project(position),fixed=(step.fixed||[]).includes(j);dot(p,'#07111d',15);dot(p,colors[i],11);if(fixed){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(p[0]-16,p[1]-16,32,32);}text(String(i+1),p[0]+16,p[1]-12,25,'#fff',600);});
-  ctx.restore();
-}
-function render(time,shotSeconds=3){
-  const index=Math.min(steps.length-1,Math.max(0,Math.floor(time/shotSeconds))),step=steps[index],progress=(time/shotSeconds)%1;
-  panel(0,0,1920,1080,'#080f1b');panel(0,0,1920,8,'#68d9cd');
-  text('GDOP PLANNER  /  MATHEMATICAL WALKTHROUGH',55,62,24,'#7fdcd4',600);
-  text(step.chapter.toUpperCase(),55,119,46,'#fff',650);text(step.title,55,166,29,'#b6c9dd');
-  if(step.compare){
-    for(let k=0;k<6;k++){const x=55+(k%3)*615,y=210+Math.floor(k/3)*390;panel(x,y,590,365);text(names[k],x+20,y+38,28,'#fff',600);terrain({x:x+5,y:y+40,w:580,h:255},{sel:finals[k],fixed:k>=4?anchors:[]},1);const m=metrics(finals[k]);text(`GDOPw ${ (sum(finals[k].map(i=>cand[i].g.value))/M).toFixed(3)}  ·  coverage ${m.mean.toFixed(1)} m`,x+20,y+335,23,'#91d7cb');}
-  }else{
-    panel(40,205,1110,735);terrain({x:55,y:225,w:1080,h:670},step,progress);
-    text('SYNTHETIC TERRAIN · HEIGHTS IN METRES',65,920,23,'#96b4c5');
-    panel(1180,205,700,735);text('THE CALCULATION',1208,250,23,'#7fdcd4',600);
-    let y=295;y=wrap(step.formula,1208,y,635,30,'#ffd166',43)+24;
-    for(const item of step.lines)y=wrap(item,1208,y,635,26,'#d4e2ef',36)+15;
-    if(step.sel.length){const m=metrics(step.sel);text(`Selected ${step.sel.length}/${M}   ·   mean coverage ${m.mean.toFixed(1)} m`,1208,907,23,'#91d7cb');}
-  }
-  text('Gold / colored dots: GCPs   ·   Small dots: feasible terrain candidates   ·   Squares: fixed anchors',55,985,24,'#a8bdd0');
-  text('Illustrative one-start example · weighted GDOP is a geometry metric, not measured accuracy',55,1024,23,'#849aae');
-  text(`${index+1} / ${steps.length}`,1760,1024,25,'#7fdcd4');
-  panel(0,1067,1920*(index+progress)/steps.length,13,'#68d9cd');
-  return index;
-}
-const $=id=>document.getElementById(id),pace=()=>Number($('pace').value);let t=0,playing=false,last=0,recording=false,cancelled=false;
-function update(){render(t,pace());$('timeline').value=Math.round(t/(steps.length*pace())*1000);}
-for(const name of [...new Set(steps.map(s=>s.chapter))]){const o=document.createElement('option');o.textContent=name;o.value=steps.findIndex(s=>s.chapter===name);$('chapter').append(o);}
-$('play').onclick=()=>{if(t>=steps.length*pace())t=0;playing=true;last=performance.now();};$('pause').onclick=()=>playing=false;
-$('timeline').oninput=()=>{playing=false;t=Number($('timeline').value)/1000*steps.length*pace();update();};
-$('chapter').onchange=()=>{playing=false;t=Number($('chapter').value)*pace();update();};
-$('pace').onchange=()=>{t=0;update();};$('cancel').onclick=()=>cancelled=true;
-function tick(now){if(playing&&!recording){t=Math.min(steps.length*pace(),t+(now-last)/1000);if(t>=steps.length*pace())playing=false;update();}last=now;requestAnimationFrame(tick);}requestAnimationFrame(tick);update();
-async function exportVideo(){
-  if(recording)return;
-  const mime=typeof MediaRecorder!=='undefined'&&['video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
-  if(!mime){$('status').textContent='Video export unavailable. Use Chrome/Edge or the offline renderer.';return;}
-  playing=false;recording=true;cancelled=false;const locked=['play','pause','pace','chapter','timeline','export'];locked.forEach(id=>$(id).disabled=true);$('cancel').hidden=false;
-  let stream,recorder;const chunks=[];let failed=null;
-  try{
-    await document.fonts.ready;render(0,pace());stream=canvas.captureStream(30);recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:10000000});
-    const stopped=new Promise((resolve,reject)=>{recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onstop=resolve;recorder.onerror=e=>reject(e.error||Error('Encoder failed'));});stopped.catch(e=>failed=e);
-    const duration=steps.length*pace(),start=performance.now();recorder.start(500);
-    await new Promise((resolve,reject)=>{function frame(now){try{if(cancelled||document.hidden)throw Error('Export cancelled; keep the tab visible.');if(failed)throw failed;
-      const elapsed=Math.min((now-start)/1000,duration);render(elapsed,pace());$('status').textContent=`Recording ${elapsed.toFixed(0)} / ${duration} s · 1080p`;
-      if(elapsed>=duration)resolve();else requestAnimationFrame(frame);
-    }catch(e){reject(e);}}requestAnimationFrame(frame);});
-    recorder.stop();await stopped;const blob=new Blob(chunks,{type:mime});if(!blob.size)throw Error('Empty video');
-    const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download='six-gcp-algorithms-1080p.'+(mime.includes('mp4')?'mp4':'webm');a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
-    $('status').textContent='Video downloaded · 1920 × 1080';
-  }catch(e){$('status').textContent=e.message;}
-  finally{if(recorder&&recorder.state!=='inactive')recorder.stop();stream?.getTracks().forEach(track=>track.stop());recording=false;locked.forEach(id=>$(id).disabled=false);$('cancel').hidden=true;update();}
-}
-$('export').onclick=exportVideo;
-window.MathFilm={render,steps,cand,demand,finals,metrics,geometry,anchors,names,exportVideo,histories:{km,cv,ekm,ecv},constants:{M,L0,dmin,beta,lambda}};
+const refresh=()=>{ui();draw();};
+ALG.forEach((a,i)=>{const b=document.createElement('button');b.textContent=a.n;b.onclick=()=>{state.algo=i;state.step=Infinity;refresh();};$('algos').append(b);});
+[['gdop','GDOP heatmap'],['cells','Coverage cells'],['terrain','Terrain']].forEach(([l,n])=>{const b=document.createElement('button');b.textContent=n;b.dataset.l=l;b.onclick=()=>{state.layer=l;refresh();};$('layers').append(b);});
+$('step').oninput=e=>{state.step=+e.target.value;refresh();};
+$('compare').onclick=e=>{const b=e.target.closest('.row');if(b){state.algo=+b.dataset.i;state.step=Infinity;refresh();}};
+let timer;const sliders=['M','lambda','beta','spacing'];
+function sync(){sliders.forEach(k=>{$(k).value=state[k];$(k).nextElementSibling.textContent=k==='M'?state[k]:(+state[k]).toFixed(2);});}
+sliders.forEach(k=>$(k).oninput=e=>{state[k]=+e.target.value;sync();clearTimeout(timer);timer=setTimeout(()=>{m=build();state.step=Infinity;state.pick=null;refresh();},40);});
+$('reset').onclick=()=>{Object.assign(state,DEF,{step:Infinity,pick:null});sync();m=build();refresh();};
+const world=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*(W+2*PAD)-PAD,(e.clientY-r.top)/r.height*(H+2*PAD)-PAD];};
+const near=e=>{const w=world(e);let b=-1,bd=9;cand.forEach((c,i)=>{const d=hxy(c.p,w);if(d<bd){bd=d;b=i;}});return b;};
+cv.onmousemove=e=>{const i=near(e);if(i!==hover){hover=i;inspect();draw();}};
+cv.onmouseleave=()=>{hover=-1;inspect();draw();};
+cv.onclick=e=>{const i=near(e);state.pick=i<0||i===state.pick?null:i;inspect();draw();};
+addEventListener('keydown',e=>{const{h,k}=cur();if(e.target.tagName==='INPUT'&&e.target.id!=='step')return;
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){state.step=Math.max(0,Math.min(h.length-1,k+(e.key==='ArrowRight'?1:-1)));refresh();e.preventDefault();}
+  else if(/^[1-6]$/.test(e.key)){state.algo=+e.key-1;state.step=Infinity;refresh();}});
+addEventListener('resize',fit);sync();ui();fit();
+window.Explorer={state,cand,get model(){return m;},build};
 </script></html>
